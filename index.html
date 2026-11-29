@@ -10,6 +10,7 @@
     textarea { width: 100%; height: 70px; box-sizing: border-box; margin-top: 6px; font-family: monospace; font-size: 12px; }
     button { width: 100%; padding: 10px; margin-top: 8px; font-size: 15px; font-weight: bold; cursor: pointer; border: none; border-radius: 6px; background: #2563eb; color: white; }
     button.green { background: #16a34a; }
+    button.gray { background: #4b5563; }
     #status { font-weight: bold; color: #b91c1c; }
   </style>
 </head>
@@ -21,102 +22,118 @@
   <!-- DEVICE 1 STARTS HERE -->
   <div class="step">
     <strong>Device 1 (Caller):</strong>
-    <button onclick="createOffer()">1. Start Mic & Generate Offer Code</button>
+    <button id="btn-offer">1. Start Mic & Generate Offer Code</button>
     <textarea id="offer-out" placeholder="Your Offer Code will appear here in 2 seconds..." readonly></textarea>
+    <button class="gray" id="btn-copy-offer">Copy Offer Code</button>
     
     <textarea id="answer-in" placeholder="Paste Device 2's Answer Code here..."></textarea>
-    <button class="green" onclick="acceptAnswer()">3. Connect Voice</button>
+    <button class="green" id="btn-accept">3. Connect Voice</button>
   </div>
 
   <!-- DEVICE 2 STARTS HERE -->
   <div class="step">
     <strong>Device 2 (Receiver):</strong>
     <textarea id="offer-in" placeholder="Paste Device 1's Offer Code here..."></textarea>
-    <button onclick="createAnswer()">2. Start Mic & Generate Answer Code</button>
+    <button id="btn-answer">2. Start Mic & Generate Answer Code</button>
     <textarea id="answer-out" placeholder="Your Answer Code will appear here in 2 seconds..." readonly></textarea>
+    <button class="gray" id="btn-copy-answer">Copy Answer Code</button>
   </div>
 
   <audio id="remote-audio" autoplay playsinline></audio>
 
   <script>
-    const statusEl = document.getElementById('status');
-    const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:://google.com' }]
-    });
+    window.addEventListener('DOMContentLoaded', () => {
+      const statusEl = document.getElementById('status');
+      const remoteAudio = document.getElementById('remote-audio');
 
-    // Play incoming voice audio
-    pc.ontrack = (event) => {
-      document.getElementById('remote-audio').srcObject = event.streams;
-      statusEl.textContent = 'Status: LIVE VOICE CONNECTED!';
-      statusEl.style.color = '#16a34a';
-    };
-
-    // Stops waiting after 2 seconds max so it never hangs
-    function waitForIce(pc) {
-      return new Promise(resolve => {
-        if (pc.iceGatheringState === 'complete') return resolve();
-        const timer = setTimeout(resolve, 2000);
-        pc.onicegatheringstatechange = () => {
-          if (pc.iceGatheringState === 'complete') {
-            clearTimeout(timer);
-            resolve();
-          }
-        };
+      const pc = new RTCPeerConnection({
+        iceServers: [{ urls: 'stun:://google.com' }]
       });
-    }
 
-    // Step 1 (Device 1)
-    async function createOffer() {
-      try {
-        statusEl.textContent = 'Status: Accessing microphone...';
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+      pc.ontrack = (event) => {
+        remoteAudio.srcObject = event.streams;
+        statusEl.textContent = 'Status: LIVE VOICE CONNECTED!';
+        statusEl.style.color = '#16a34a';
+      };
 
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        statusEl.textContent = 'Status: Generating code (2 seconds)...';
-        await waitForIce(pc);
-
-        document.getElementById('offer-out').value = JSON.stringify(pc.localDescription);
-        statusEl.textContent = 'Status: Copy Offer Code and send to Device 2!';
-      } catch (err) {
-        statusEl.textContent = 'Mic Error: ' + err.message;
+      function waitForIce() {
+        return new Promise((resolve) => {
+          if (pc.iceGatheringState === 'complete') return resolve();
+          const timer = setTimeout(resolve, 2000);
+          pc.onicegatheringstatechange = () => {
+            if (pc.iceGatheringState === 'complete') {
+              clearTimeout(timer);
+              resolve();
+            }
+          };
+        });
       }
-    }
 
-    // Step 2 (Device 2)
-    async function createAnswer() {
-      try {
-        const offerText = document.getElementById('offer-in').value.trim();
-        if (!offerText) return alert('Paste the Offer Code from Device 1 first.');
+      // Step 1 (Device 1)
+      document.getElementById('btn-offer').addEventListener('click', async () => {
+        try {
+          statusEl.textContent = 'Status: Accessing microphone...';
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach((track) => pc.addTrack(track, stream));
 
-        statusEl.textContent = 'Status: Accessing microphone...';
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach(track => pc.addTrack(track, stream));
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          statusEl.textContent = 'Status: Generating code (2 seconds)...';
+          await waitForIce();
 
-        await pc.setRemoteDescription(JSON.parse(offerText));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        statusEl.textContent = 'Status: Generating answer (2 seconds)...';
-        await waitForIce(pc);
+          document.getElementById('offer-out').value = JSON.stringify(pc.localDescription);
+          statusEl.textContent = 'Status: Offer ready! Copy and send to Device 2.';
+        } catch (err) {
+          statusEl.textContent = 'Mic Error: ' + err.message;
+        }
+      });
 
-        document.getElementById('answer-out').value = JSON.stringify(pc.localDescription);
-        statusEl.textContent = 'Status: Copy Answer Code back to Device 1!';
-      } catch (err) {
-        statusEl.textContent = 'Error: ' + err.message;
-      }
-    }
+      // Step 2 (Device 2)
+      document.getElementById('btn-answer').addEventListener('click', async () => {
+        try {
+          const offerText = document.getElementById('offer-in').value.trim();
+          if (!offerText) return alert('Paste the Offer Code from Device 1 first.');
 
-    // Step 3 (Device 1)
-    async function acceptAnswer() {
-      try {
-        const answerText = document.getElementById('answer-in').value.trim();
-        if (!answerText) return alert('Paste the Answer Code from Device 2 first.');
-        await pc.setRemoteDescription(JSON.parse(answerText));
-      } catch (err) {
-        statusEl.textContent = 'Error: ' + err.message;
-      }
-    }
+          statusEl.textContent = 'Status: Accessing microphone...';
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+
+          await pc.setRemoteDescription(JSON.parse(offerText));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          statusEl.textContent = 'Status: Generating answer (2 seconds)...';
+          await waitForIce();
+
+          document.getElementById('answer-out').value = JSON.stringify(pc.localDescription);
+          statusEl.textContent = 'Status: Answer ready! Copy and send back to Device 1.';
+        } catch (err) {
+          statusEl.textContent = 'Error: ' + err.message;
+        }
+      });
+
+      // Step 3 (Device 1)
+      document.getElementById('btn-accept').addEventListener('click', async () => {
+        try {
+          const answerText = document.getElementById('answer-in').value.trim();
+          if (!answerText) return alert('Paste the Answer Code from Device 2 first.');
+          await pc.setRemoteDescription(JSON.parse(answerText));
+          statusEl.textContent = 'Status: Connecting...';
+        } catch (err) {
+          statusEl.textContent = 'Error: ' + err.message;
+        }
+      });
+
+      // Copy buttons
+      document.getElementById('btn-copy-offer').addEventListener('click', () => {
+        const val = document.getElementById('offer-out').value;
+        if (val) navigator.clipboard.writeText(val);
+      });
+
+      document.getElementById('btn-copy-answer').addEventListener('click', () => {
+        const val = document.getElementById('answer-out').value;
+        if (val) navigator.clipboard.writeText(val);
+      });
+    });
   </script>
 
 </body>
